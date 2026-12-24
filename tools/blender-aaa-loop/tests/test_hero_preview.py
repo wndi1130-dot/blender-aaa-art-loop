@@ -13,8 +13,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.abspath(os.environ.get("HERO_PREVIEW_PATH") or os.path.join(HERE, "..", "hero_preview.py"))
@@ -101,6 +104,34 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(read_bytes(os.path.join(self.dir, "preview_1p.prev.png")), b"P1")
         self.assertFalse(os.path.exists(os.path.join(self.dir, "preview_34.prev.png")))
         self.assertEqual(self.mod.invalidate_outputs(self.dir), [])
+
+    def test_outputs_stay_put_until_the_lock_is_held(self):
+        """A second run must not move files the lock holder is still writing."""
+        write_bytes(os.path.join(self.dir, "preview_1p.png"), b"BUSY")
+        seen = {}
+
+        class BusyLock:
+            def __init__(lock, out_dir=""):
+                lock.out_dir = out_dir
+
+            def __enter__(lock):
+                seen["present"] = os.path.exists(os.path.join(lock.out_dir, "preview_1p.png"))
+                raise RuntimeError("still waiting")
+
+            def __exit__(lock, *exc):
+                return False
+
+        bpy = types.SimpleNamespace(data=types.SimpleNamespace(filepath=""))
+        argv = ["blender", "--", "--out", self.dir, "--ref", os.path.join(self.dir, "typo.jpg")]
+        with mock.patch.dict(sys.modules, {"bpy": bpy, "mathutils": types.SimpleNamespace(Vector=tuple)}), \
+                mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(self.mod, "LocalGpuRenderLock", BusyLock), \
+                mock.patch.object(self.mod, "apply_local_throttle",
+                                  lambda: {"priority": "-", "affinity_cores": "-", "render_threads": 1}):
+            with self.assertRaisesRegex(RuntimeError, "still waiting"):
+                self.mod.main()
+        self.assertTrue(seen["present"])
+        self.assertEqual(read_bytes(os.path.join(self.dir, "preview_1p.png")), b"BUSY")
 
     def test_compose_board_layout_bottom_up(self):
         import numpy as np
