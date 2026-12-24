@@ -818,11 +818,6 @@ def main():
     W, H, SAMPLES = args.w, args.h, args.samples
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    invalidate_outputs(OUT_DIR)
-
-    # Fail before rendering when the comparison target is missing: a board-less run is not a success.
-    if not os.path.isfile(REF_IMG):
-        raise CompareBoardError(f"reference image not found: {REF_IMG}")
 
     if (W * H > 1280 * 720 or SAMPLES > 48) and os.environ.get("COMPUTERNAME", "") == "귀제비":
         print(
@@ -832,8 +827,11 @@ def main():
         )
 
     with LocalGpuRenderLock(out_dir=OUT_DIR):
-        # Another run may have written here while this one waited for the lock.
+        # Only touch the output folder while holding the lock: another run may still be writing here.
         invalidate_outputs(OUT_DIR)
+        # Fail before rendering when the comparison target is missing: a board-less run is not a success.
+        if not os.path.isfile(REF_IMG):
+            raise CompareBoardError(f"reference image not found: {REF_IMG}")
         gc.collect()
         sc = bpy.context.scene
         sc.render.engine = "BLENDER_EEVEE_NEXT"
