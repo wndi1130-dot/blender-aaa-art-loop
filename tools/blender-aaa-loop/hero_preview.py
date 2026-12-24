@@ -14,6 +14,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 
 if sys.platform == "win32":
@@ -591,6 +592,9 @@ def invalidate_outputs(out_dir):
             continue
         os.replace(src, os.path.join(out_dir, prev_name(name)))
         moved.append(name)
+    if moved:
+        kept = ", ".join(prev_name(name) for name in moved)
+        print(f"[hero_preview] previous run kept as .prev: {kept}", flush=True)
     return moved
 
 
@@ -814,12 +818,7 @@ def main():
     W, H, SAMPLES = args.w, args.h, args.samples
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    moved = invalidate_outputs(OUT_DIR)
-    if moved:
-        print(
-            "[hero_preview] previous run kept as .prev: " + ", ".join(prev_name(n) for n in moved),
-            flush=True,
-        )
+    invalidate_outputs(OUT_DIR)
 
     # Fail before rendering when the comparison target is missing: a board-less run is not a success.
     if not os.path.isfile(REF_IMG):
@@ -833,6 +832,8 @@ def main():
         )
 
     with LocalGpuRenderLock(out_dir=OUT_DIR):
+        # Another run may have written here while this one waited for the lock.
+        invalidate_outputs(OUT_DIR)
         gc.collect()
         sc = bpy.context.scene
         sc.render.engine = "BLENDER_EEVEE_NEXT"
@@ -945,21 +946,20 @@ def run():
     try:
         main()
     except BaseException as exc:
-        code = EXIT_COMPARE_FAILED if isinstance(exc, CompareBoardError) else EXIT_FAILED
-        stream = sys.stderr
-        try:
-            print(f"[hero_preview] FAIL (exit {code}): {exc}", file=stream)
-        except Exception:
-            try:
-                print(f"[hero_preview] FAIL (exit {code}): {exc!r}".encode("ascii", "backslashreplace")
-                      .decode("ascii"), file=stream)
-            except Exception:
-                pass
-        for s in (stream, sys.stdout):
-            try:
-                s.flush()
-            except Exception:
-                pass
+        # argparse has already printed why; keep its exit code (2, or 0 for --help).
+        from_argparse = isinstance(exc, SystemExit) and isinstance(exc.code, int)
+        code = EXIT_FAILED
+        if isinstance(exc, CompareBoardError):
+            code = EXIT_COMPARE_FAILED
+        elif from_argparse:
+            code = exc.code
+        elif not isinstance(exc, SystemExit):
+            traceback.print_exc()
+        if not from_argparse:
+            message = f"[hero_preview] FAIL (exit {code}): {exc}"
+            print(message.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
+        sys.stdout.flush()
+        sys.stderr.flush()
         # Blender swallows script exceptions and may exit 0, so leave with the real code.
         # Locks are already released: the `with` above ran its __exit__ before we got here.
         os._exit(code)
