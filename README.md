@@ -83,6 +83,6 @@ python -m unittest discover -s tools/blender-aaa-loop/tests -v
 
 ## 라이선스
 
-라이선스는 아직 정하지 않았음.
+[MIT 라이선스](LICENSE)를 따름.
 
 <sub>[귀제비](https://wndi1130-dot.github.io/)가 만들었음</sub>

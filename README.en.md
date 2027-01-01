@@ -83,6 +83,6 @@ The 6 unit tests run without Blender (numpy is required). The 5 integration test
 
 ## License
 
-No license has been chosen yet.
+Released under the [MIT License](LICENSE).
 
 <sub>Made by [Gwijebi](https://wndi1130-dot.github.io/).</sub>
